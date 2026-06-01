@@ -38,11 +38,10 @@
 ;; Move cursor to the next prompt
 (add-hook 'gptel-post-response-functions 'gptel-end-of-response)
 
+
 
 ;; Claude Code configuration
 (require-package 'vterm)
-(require-package 'eat)
-(eat-eshell-mode)
 
 (use-package claude-code-ide
   :vc (:url "https://github.com/manzaltu/claude-code-ide.el" :rev :newest)
