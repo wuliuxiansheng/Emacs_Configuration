@@ -225,4 +225,32 @@ IDENTIFIER is matched first as an org-roam node ID, then as a title or alias."
                 :type string
                 :description "An org-roam node ID, title, or alias")))
 
+
+;;; agent-shell configurations
+
+(require-package 'agent-shell)
+(require 'agent-shell)
+
+(setq agent-shell-anthropic-authentication
+      (agent-shell-anthropic-make-authentication :login t))
+(setq agent-shell-openai-authentication
+      (agent-shell-openai-make-authentication :api-key "OMLX_API_KEY"))
+
+(setq agent-shell-mcp-servers
+      '(((name . "emacs")
+         (type . "http")
+         (headers . ())
+         (url . (lambda ()
+                  (require 'claude-code-ide-mcp-server)
+                  (let* ((project-dir (agent-shell-cwd))
+                         (session-id (format "agent-shell-%s-%s"
+                                             (file-name-nondirectory
+                                              (directory-file-name project-dir))
+                                             (format-time-string "%Y%m%d-%H%M%S"))))
+                    (puthash session-id `(:project-dir ,project-dir)
+                             claude-code-ide-mcp-server--sessions)
+                    (format "http://localhost:%d/mcp/%s"
+                            (claude-code-ide-mcp-server-ensure-server)
+                            session-id)))))))
+
 (provide 'init-llm)
