@@ -66,7 +66,10 @@ Returns nil if no PDF is found."
         nil))))
 
 (defun claude-code-ide-mcp-find-paper-path (citekey)
-  "MCP Tool: Find the local PDF path for a given BibTeX citekey."
+  "MCP Tool: Find the local PDF path for a given BibTeX citekey.
+
+MCP Parameters:
+  citekey - BibTeX citekey to search for (e.g. \"Yim-polybot-icra-2000\")"
   ;; Ensure we return a string for the LLM, even on failure
   (message "MCP Tool triggered with citekey: %s" citekey)
   (let ((path (get-bibtex-pdf-path citekey)))
@@ -86,7 +89,10 @@ as a fallback.  The flow is:
      BibTeX fields exactly as that command produces).
   2. Finalize the resulting capture buffer to save the note and close
      the capture.
-  3. Reopen the saved note in the current window."
+  3. Reopen the saved note in the current window.
+
+MCP Parameters:
+  citekey - optional BibTeX citekey; falls back to the Emacs region when omitted"
   (require 'org-roam-bibtex)
   (require 'bibtex-completion)
   (let* ((region-key (when (use-region-p)
@@ -161,7 +167,10 @@ as a fallback.  The flow is:
 
 (defun claude-code-ide-mcp-get-linked-notes (identifier)
   "MCP Tool: Return backlinks and forward links of an org-roam node.
-IDENTIFIER is matched first as an org-roam node ID, then as a title or alias."
+IDENTIFIER is matched first as an org-roam node ID, then as a title or alias.
+
+MCP Parameters:
+  identifier - an org-roam node ID, title, or alias"
   (require 'org-roam)
   (message "MCP Tool get-linked-notes triggered with identifier: %s" identifier)
   (let ((node (or (ignore-errors (org-roam-node-from-id identifier))
@@ -236,21 +245,94 @@ IDENTIFIER is matched first as an org-roam node ID, then as a title or alias."
 (setq agent-shell-openai-authentication
       (agent-shell-openai-make-authentication :api-key "OMLX_API_KEY"))
 
+;;; Emacs MCP tools over stdio (available to every agent-shell agent)
+;;
+;; `claude-code-ide' only exposes the tools above to its own vterm Claude
+;; session (over an HTTP server it manages).  To make the same tools usable by
+;; *all* ACP agents (Claude Code, Codex, Gemini, ...) we re-register them with
+;; `mcp-server-lib', which serves them over the universally-supported MCP stdio
+;; transport: each agent spawns `emacs-mcp-stdio.sh', which relays JSON-RPC into
+;; this running Emacs via emacsclient.
+
+(require-package 'mcp-server-lib)
+(require 'mcp-server-lib)
+(require 'mcp-server-lib-commands)
+(require 'server)
+
+;; emacsclient -- used by the stdio bridge -- needs a running Emacs server.
+(unless (server-running-p) (server-start))
+
+(defun init-llm--mcp-stdio-script ()
+  "Return the path to the mcp-server-lib stdio bridge, installing/refreshing it.
+The script ships with the package; copy it into
+`mcp-server-lib-install-directory' (defaults to `user-emacs-directory')
+when missing or stale."
+  (let ((target (expand-file-name "emacs-mcp-stdio.sh"
+                                  mcp-server-lib-install-directory))
+        (source (let ((lib (locate-library "mcp-server-lib")))
+                  (and lib (expand-file-name "emacs-mcp-stdio.sh"
+                                             (file-name-directory lib))))))
+    (when (and source (file-exists-p source)
+               (or (not (file-exists-p target))
+                   (file-newer-than-file-p source target)))
+      (copy-file source target t)
+      (set-file-modes target #o755))
+    target))
+
+(defun init-llm--mcp-bridge-env ()
+  "Return the environment alist for the stdio MCP bridge.
+Agents such as Codex spawn stdio servers with a stripped environment that
+does not inherit Emacs's, so an empty PATH would leave `emacsclient'
+unfindable.  Pass an explicit PATH (with emacsclient's directory prepended)
+plus HOME."
+  (let* ((client (executable-find "emacsclient"))
+         (dir (and client (directory-file-name (file-name-directory client))))
+         (path (or (getenv "PATH") "/usr/bin:/bin"))
+         (full-path (if (and dir (not (member dir (split-string path path-separator))))
+                        (concat dir path-separator path)
+                      path)))
+    (delq nil
+          (list `((name . "PATH") (value . ,full-path))
+                (when (getenv "HOME")
+                  `((name . "HOME") (value . ,(getenv "HOME"))))))))
+
+;; Register the research-note tools under the "emacs" server id.  Unregister
+;; first so re-evaluating this file replaces the entries instead of inflating
+;; their reference counts.
+(ignore-errors (mcp-server-lib-unregister-server "emacs"))
+(mcp-server-lib-register-server
+ :id "emacs"
+ :instructions
+ "Tools for the user's research notes: locate paper PDFs by BibTeX citekey,
+create or visit org-roam paper notes, and explore the links around a note."
+ :tools
+ (list
+  (list #'claude-code-ide-mcp-find-paper-path
+        :id "find-paper-path"
+        :description "Locate the absolute file path of a research paper PDF on the local system given its BibTeX citekey (e.g. 'Yim-polybot-icra-2000'). Use whenever a BibTeX citekey is mentioned to find, read, or locate a PDF."
+        :read-only t)
+  (list #'claude-code-ide-mcp-create-paper-note
+        :id "create-paper-note"
+        :description "Create or visit an org-roam note for a research paper using org-roam-bibtex. The citekey is taken from the current Emacs region; the optional citekey argument is a fallback when no region is active.")
+  (list #'claude-code-ide-mcp-get-linked-notes
+        :id "get-linked-notes"
+        :description "Given an org-roam node identifier (node ID, title, or alias), return its backlinks and forward links. Useful for exploring related notes around a topic."
+        :read-only t)))
+
+;; `mcp-server-lib-start' errors when already running, which would abort this
+;; file on reload, so guard on the running flag.
+(unless mcp-server-lib--running (mcp-server-lib-start))
+
+;; Point every agent at the stdio bridge.  `--socket' targets this Emacs's
+;; server socket so emacsclient reaches the right instance.
 (setq agent-shell-mcp-servers
-      '(((name . "emacs")
-         (type . "http")
-         (headers . ())
-         (url . (lambda ()
-                  (require 'claude-code-ide-mcp-server)
-                  (let* ((project-dir (agent-shell-cwd))
-                         (session-id (format "agent-shell-%s-%s"
-                                             (file-name-nondirectory
-                                              (directory-file-name project-dir))
-                                             (format-time-string "%Y%m%d-%H%M%S"))))
-                    (puthash session-id `(:project-dir ,project-dir)
-                             claude-code-ide-mcp-server--sessions)
-                    (format "http://localhost:%d/mcp/%s"
-                            (claude-code-ide-mcp-server-ensure-server)
-                            session-id)))))))
+      `(((name . "emacs")
+         (command . ,(init-llm--mcp-stdio-script))
+         (args . (,@(when (and server-socket-dir server-name)
+                      (list (format "--socket=%s"
+                                    (expand-file-name server-name
+                                                      server-socket-dir))))
+                  "--server-id=emacs"))
+         (env . ,(init-llm--mcp-bridge-env)))))
 
 (provide 'init-llm)
