@@ -33,6 +33,10 @@ This Emacs configuration contains useful tools, such as company, yasnippet and s
   - For RTags users, run `M-x rtags-install` and `M-x irony-install-server` to finish RTags and Irony installation;
   - After the installation is finished, when closing Emacs after opening a `.c` or `.cpp` file with `M-x cedet-enable`, `.emacs.d/semanticdb/` is created for SemanticDB;
   - For LSP users, install `python-lsp-server` for Python3 (`python-language-server` for Python2.7) and most recent `clangd` for C/C++.
+  - For LLM users using `agent-shell`:
+    1. Install agents, e.g., Claude Code, Codex, etc.
+    2. Install and configure the corresponding ACP adapters for installed agents by following the [agent-shell instructions][https://github.com/xenodium/agent-shell].
+    3. The customized Emacs MCP tools (refer to `init-llm.el`) are working out of box for Claude Code and Codex. For Pi, `pi install npm:pi-mcp-adapter` and add MCP configuration to `.pi/agent/mcp.json`. For GitHub Copilot CLI, add MCP configuration to `.copilot/mcp-config.json`.
 
 ## Note:
   - The default theme for Mac OS X and Windows is light style but dark style for Linux. Modify this in init-themes.el in lisp folder if you want;
