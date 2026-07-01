@@ -55,28 +55,28 @@
   (claude-code-ide-focus-on-open t))
 
 ;;; Custom MCP Tool Extension: ivy-bibtex PDF locator
-(defun get-bibtex-pdf-path (citekey)
-  "Return the absolute file path of the PDF for CITEKEY as a string.
+(defun get-bibtex-pdf-path (entry)
+  "Return the absolute file path of the PDF for ENTRY as a string.
 Returns nil if no PDF is found."
-  (let ((paths (bibtex-completion-find-pdf citekey)))
+  (let ((paths (bibtex-completion-find-pdf entry)))
     (if (and paths (listp paths))
         (expand-file-name (car paths))
       (progn
-        (message "No PDF found for citekey: %s" citekey)
+        (message "No PDF found for paper entry: %s" entry)
         nil))))
 
-(defun claude-code-ide-mcp-find-paper-path (citekey)
-  "MCP Tool: Find the local PDF path for a given BibTeX citekey.
+(defun claude-code-ide-mcp-find-paper-path (entry)
+  "MCP Tool: Find the local PDF path for a given BibTeX entry.
 
 MCP Parameters:
-  citekey - BibTeX citekey to search for (e.g. \"Yim-polybot-icra-2000\")"
+  entry - BibTeX entry to search for (e.g. \"Yim-polybot-icra-2000\")"
   ;; Ensure we return a string for the LLM, even on failure
-  (message "MCP Tool triggered with citekey: %s" citekey)
-  (let ((path (get-bibtex-pdf-path citekey)))
+  (message "MCP Tool triggered with paper entry: %s" entry)
+  (let ((path (get-bibtex-pdf-path entry)))
     (if (and path (file-exists-p path))
         ;; `(:content [(:type "text" :text ,path)])
         path
-      (format "Error: No PDF found for citekey '%s'. Ensure it is in your bibtex-completion-library-path." citekey))))
+      (format "Error: No PDF found for paper entry '%s'. Ensure it is in your bibtex-completion-library-path." entry))))
 
 ;;; Custom MCP Tool Extension: org-roam-bibtex note creator
 (defun claude-code-ide-mcp-create-paper-note (&optional citekey)
@@ -202,6 +202,138 @@ MCP Parameters:
                                forward-nodes "\n")
                   "  (none)"))))))
 
+;;; Custom MCP Tool Extension: ivy-bibtex BibTeX entry locator
+(defun emacs-mcp-get-bibtex-entry (citekey)
+  "MCP Tool: Return the BibTeX entry for CITEKEY as formatted text.
+
+Uses the same `bibtex-completion' backend as ivy-bibtex, so it searches
+across all files in `bibtex-completion-bibliography'.
+
+MCP Parameters:
+  citekey - BibTeX citekey to look up (e.g. \"Yim-polybot-icra-2000\")"
+  (require 'bibtex-completion)
+  (message "MCP Tool get-bibtex-entry triggered with citekey: %s" citekey)
+  (if (or (null citekey) (string-empty-p citekey))
+      "Error: No citekey provided."
+    ;; `bibtex-completion-get-entry' reuses the parsed candidate cache, so it
+    ;; warms it on first use the same way the other tools rely on.
+    (let ((entry (ignore-errors (bibtex-completion-get-entry citekey))))
+      (if (not entry)
+          (format "Error: No BibTeX entry found for citekey '%s'. Ensure it is in your bibtex-completion-bibliography." citekey)
+        (let ((type   (or (bibtex-completion-get-value "=type=" entry) "misc"))
+              (key    (or (bibtex-completion-get-value "=key=" entry) citekey))
+              ;; Drop bibtex-completion's meta fields (=type=, =key=, =has-pdf=,
+              ;; =has-note=); keep only real BibTeX fields.
+              (fields (cl-remove-if (lambda (f) (string-prefix-p "=" (car f)))
+                                    entry)))
+          (concat (format "@%s{%s,\n" type key)
+                  (mapconcat (lambda (f) (format "  %s = {%s}" (car f) (cdr f)))
+                             fields ",\n")
+                  "\n}"))))))
+
+;;; Custom MCP Tool Extension: find org-roam node by BibTeX citekey
+(defun emacs-mcp-find-roam-node-by-ref (ref)
+  "MCP Tool: Find the org-roam node associated with a REF.
+
+Resolves REF against org-roam's ref index -- the link org-roam-bibtex
+records between a note's ref and its note -- via
+`org-roam-node-from-ref'.  Returns the node's title, ID, and file path,
+or an error string when no note exists.
+
+MCP Parameters:
+  ref - note REF, e.g., BibTeX citekey (\"Bonardi-cpg-locomotion-rss-2014\") to look up"
+  (require 'org-roam)
+  (message "MCP Tool find-roam-node-by-citekey triggered with citekey: %s" citekey)
+  (if (or (null citekey) (string-empty-p citekey))
+      "Error: No citekey provided."
+    (let ((node (ignore-errors
+                  (org-roam-node-from-ref (concat "cite:" citekey)))))
+      (if (not node)
+          (format "Error: No org-roam node found for citekey '%s'." citekey)
+        (format "Node: %s [id:%s]\nFile: %s"
+                (org-roam-node-title node)
+                (org-roam-node-id node)
+                (org-roam-node-file node))))))
+
+;;; Custom MCP Tool Extension: find org-roam node by paper title
+(defun emacs-mcp-find-roam-node-by-title (title)
+  "MCP Tool: Find org-roam node(s) whose title or alias matches TITLE.
+
+Searches the same node candidates `org-roam-node-find' offers (via
+`org-roam-node-list').  Prefers exact, case-insensitive title/alias matches;
+falls back to case-insensitive substring matches on the title.  Returns one
+line per match (title, ID, file), or an error string when none match.
+
+MCP Parameters:
+  title - full or partial paper title to search for"
+  (require 'org-roam)
+  (message "MCP Tool find-roam-node-by-title triggered with title: %s" title)
+  (let ((query (and title (string-trim title))))
+    (if (or (null query) (string-empty-p query))
+        "Error: No title provided."
+      (let* ((nodes (org-roam-node-list))
+             (exact (cl-remove-if-not
+                     (lambda (n)
+                       (cl-some (lambda (s) (string-equal-ignore-case s query))
+                                (cons (org-roam-node-title n)
+                                      (org-roam-node-aliases n))))
+                     nodes))
+             (matches (or exact
+                          (cl-remove-if-not
+                           (lambda (n)
+                             (string-search (downcase query)
+                                            (downcase (org-roam-node-title n))))
+                           nodes))))
+        (if (not matches)
+            (format "Error: No org-roam node found matching title '%s'." query)
+          (let ((shown (seq-take matches 25)))
+            (concat
+             (format "%d match(es) for '%s':\n" (length matches) query)
+             (mapconcat #'claude-code-ide-mcp--roam-format-node shown "\n")
+             (when (> (length matches) 25)
+               (format "\n  ... (%d more; refine the title)"
+                       (- (length matches) 25))))))))))
+
+;;; Custom MCP Tool Extension: projectile project file finder
+(defun emacs-mcp-projectile-find-file (filename &optional directory)
+  "MCP Tool: Find files matching FILENAME in a projectile project.
+
+Searches the project's tracked files (respecting .gitignore etc., the same
+list `projectile-find-file' offers) for those whose path contains FILENAME,
+case-insensitively.  Returns matching absolute paths, one per line.
+
+DIRECTORY selects which project to search; when omitted, the project is
+inferred from Emacs's current `default-directory'.  This matters for
+agent-shell agents, which should pass their working directory.
+
+MCP Parameters:
+  filename  - substring to match against project file paths (e.g. \"init-llm\")
+  directory - optional path inside the project to search"
+  (require 'projectile)
+  (message "MCP Tool projectile-find-file triggered with filename: %s dir: %s"
+           filename directory)
+  (let* ((default-directory
+          (if (and directory (not (string-empty-p directory)))
+              (file-name-as-directory (expand-file-name directory))
+            default-directory))
+         (root (ignore-errors (projectile-project-root))))
+    (cond
+     ((not root)
+      (format "Error: %s is not inside a projectile project."
+              (abbreviate-file-name default-directory)))
+     (t
+      (let* ((files (projectile-project-files root))
+             (matches (if (and filename (not (string-empty-p filename)))
+                          (let ((needle (downcase filename)))
+                            (cl-remove-if-not
+                             (lambda (f) (string-search needle (downcase f)))
+                             files))
+                        files)))
+        (if matches
+            (mapconcat (lambda (f) (expand-file-name f root)) matches "\n")
+          (format "No files matching '%s' in project %s."
+                  filename (abbreviate-file-name root))))))))
+
 
 
 (require 'claude-code-ide)
@@ -212,10 +344,46 @@ MCP Parameters:
 (claude-code-ide-make-tool
  :function #'claude-code-ide-mcp-find-paper-path
  :name "claude-code-ide-mcp-find-paper-path"
- :description "Locate the absolute file path of a research paper PDF on the local system given its BibTeX citekey (e.g., 'Yim-polybot-icra-2000'). Use this tool whenever a BibTeX citekey is mentioned to find, read, or locate a PDF."
+ :description "Locate the absolute file path of a research paper PDF on the local system given its BibTeX entry (e.g., 'Yim-polybot-icra-2000'). Use this tool whenever a BibTeX entry is mentioned to find, read, or locate a PDF."
+ :args '((:name "entry"
+                :type string
+                :description "BibTeX entry to search for")))
+
+(claude-code-ide-make-tool
+ :function #'emacs-mcp-get-bibtex-entry
+ :name "emacs-mcp-get-bibtex-entry"
+ :description "Return the full BibTeX entry (type, key, and all fields) for a given BibTeX citekey (e.g., 'Yim-polybot-icra-2000'), searched across the user's bibliography via ivy-bibtex's bibtex-completion backend. Use this to inspect a paper's metadata such as title, authors, year, venue, or DOI."
  :args '((:name "citekey"
                 :type string
-                :description "BibTeX citekey to search for")))
+                :description "BibTeX citekey to look up")))
+
+(claude-code-ide-make-tool
+ :function #'emacs-mcp-find-roam-node-by-citekey
+ :name "emacs-mcp-find-roam-node-by-citekey"
+ :description "Find the org-roam node (note) associated with a BibTeX citekey (e.g., 'Bonardi-cpg-locomotion-rss-2014'), via the citekey-to-note link recorded by org-roam-bibtex. Returns the node's title, ID, and file path. Use the returned ID with the linked-notes tool to explore related notes."
+ :args '((:name "citekey"
+                :type string
+                :description "BibTeX citekey to look up")))
+
+(claude-code-ide-make-tool
+ :function #'emacs-mcp-find-roam-node-by-title
+ :name "emacs-mcp-find-roam-node-by-title"
+ :description "Find org-roam node(s) by full or partial paper title. Searches the same candidates org-roam-node-find offers, preferring exact title/alias matches and falling back to case-insensitive substring matches. Returns matching nodes' titles, IDs, and file paths. Use a returned ID with the linked-notes tool to explore related notes."
+ :args '((:name "title"
+                :type string
+                :description "Full or partial paper title to search for")))
+
+(claude-code-ide-make-tool
+ :function #'emacs-mcp-projectile-find-file
+ :name "emacs-mcp-projectile-find-file"
+ :description "Find files in the current Projectile project whose path contains the given substring (case-insensitive), returning matching absolute paths. Searches the project's tracked files. Optionally pass a directory inside the project to select which project to search."
+ :args '((:name "filename"
+                :type string
+                :description "Substring to match against project file paths (e.g. \"init-llm\")")
+         (:name "directory"
+                :type string
+                :description "Optional path inside the project to search; defaults to the current project"
+                :optional t)))
 
 (claude-code-ide-make-tool
  :function #'claude-code-ide-mcp-create-paper-note
@@ -303,13 +471,13 @@ plus HOME."
 (mcp-server-lib-register-server
  :id "emacs"
  :instructions
- "Tools for the user's research notes: locate paper PDFs by BibTeX citekey,
+ "Tools for the user's research notes: locate paper PDFs by BibTeX entry,
 create or visit org-roam paper notes, and explore the links around a note."
  :tools
  (list
   (list #'claude-code-ide-mcp-find-paper-path
         :id "find-paper-path"
-        :description "Locate the absolute file path of a research paper PDF on the local system given its BibTeX citekey (e.g. 'Yim-polybot-icra-2000'). Use whenever a BibTeX citekey is mentioned to find, read, or locate a PDF."
+        :description "Locate the absolute file path of a research paper PDF on the local system given its BibTeX entry (e.g. 'Yim-polybot-icra-2000'). Use whenever a BibTeX entry is mentioned to find, read, or locate a PDF."
         :read-only t)
   (list #'claude-code-ide-mcp-create-paper-note
         :id "create-paper-note"
@@ -317,6 +485,22 @@ create or visit org-roam paper notes, and explore the links around a note."
   (list #'claude-code-ide-mcp-get-linked-notes
         :id "get-linked-notes"
         :description "Given an org-roam node identifier (node ID, title, or alias), return its backlinks and forward links. Useful for exploring related notes around a topic."
+        :read-only t)
+  (list #'emacs-mcp-get-bibtex-entry
+        :id "get-bibtex-entry"
+        :description "Return the full BibTeX entry (type, key, and all fields) for a given BibTeX citekey (e.g. 'Yim-polybot-icra-2000'), searched across the user's bibliography via ivy-bibtex's bibtex-completion backend. Use to inspect a paper's metadata such as title, authors, year, venue, or DOI."
+        :read-only t)
+  (list #'emacs-mcp-find-roam-node-by-ref
+        :id "find-roam-node-by-ref"
+        :description "Find the org-roam node (note) associated with a ref (e.g. 'Bonardi-cpg-locomotion-rss-2014'), via the link recorded by org-roam. Returns the node's title, ID, and file path. Use the returned ID with get-linked-notes to explore related notes."
+        :read-only t)
+  (list #'emacs-mcp-find-roam-node-by-title
+        :id "find-roam-node-by-title"
+        :description "Find org-roam node(s) by full or partial paper title. Searches the same candidates org-roam-node-find offers, preferring exact title/alias matches and falling back to case-insensitive substring matches. Returns matching nodes' titles, IDs, and file paths. Use a returned ID with get-linked-notes to explore related notes."
+        :read-only t)
+  (list #'emacs-mcp-projectile-find-file
+        :id "projectile-find-file"
+        :description "Find files in a Projectile project whose path contains the given substring (case-insensitive), returning matching absolute paths. Pass the agent's working directory as 'directory' to select which project to search."
         :read-only t)))
 
 ;; `mcp-server-lib-start' errors when already running, which would abort this
