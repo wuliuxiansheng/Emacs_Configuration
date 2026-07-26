@@ -263,42 +263,27 @@ MCP Parameters:
 
 ;;; Custom MCP Tool Extension: find org-roam node by paper title
 (defun emacs-mcp-find-roam-node-by-title (title)
-  "MCP Tool: Find org-roam node(s) whose title or alias matches TITLE.
+  "MCP Tool: Find the org-roam node whose title or alias is TITLE.
 
-Searches the same node candidates `org-roam-node-find' offers (via
-`org-roam-node-list').  Prefers exact, case-insensitive title/alias matches;
-falls back to case-insensitive substring matches on the title.  Returns one
-line per match (title, ID, file), or an error string when none match.
+Looks the node up with `org-roam-node-from-title-or-alias' (case-insensitive),
+the same resolver used elsewhere for title/alias lookups.  Matching is exact,
+not substring, so pass the full title.  Returns the node's title, ID, and file
+path, or an error string when no matching node exists.
 
 MCP Parameters:
-  title - full or partial paper title to search for"
+  title - full paper title (or a node alias) to look up"
   (require 'org-roam)
   (message "MCP Tool find-roam-node-by-title triggered with title: %s" title)
   (let ((query (and title (string-trim title))))
     (if (or (null query) (string-empty-p query))
         "Error: No title provided."
-      (let* ((nodes (org-roam-node-list))
-             (exact (cl-remove-if-not
-                     (lambda (n)
-                       (cl-some (lambda (s) (string-equal-ignore-case s query))
-                                (cons (org-roam-node-title n)
-                                      (org-roam-node-aliases n))))
-                     nodes))
-             (matches (or exact
-                          (cl-remove-if-not
-                           (lambda (n)
-                             (string-search (downcase query)
-                                            (downcase (org-roam-node-title n))))
-                           nodes))))
-        (if (not matches)
-            (format "Error: No org-roam node found matching title '%s'." query)
-          (let ((shown (seq-take matches 25)))
-            (concat
-             (format "%d match(es) for '%s':\n" (length matches) query)
-             (mapconcat #'claude-code-ide-mcp--roam-format-node shown "\n")
-             (when (> (length matches) 25)
-               (format "\n  ... (%d more; refine the title)"
-                       (- (length matches) 25))))))))))
+      (let ((node (ignore-errors (org-roam-node-from-title-or-alias query t))))
+        (if (not node)
+            (format "Error: No org-roam node found with title or alias '%s'." query)
+          (format "Node: %s [id:%s]\nFile: %s"
+                  (org-roam-node-title node)
+                  (org-roam-node-id node)
+                  (org-roam-node-file node)))))))
 
 ;;; Custom MCP Tool Extension: projectile project file finder
 (defun emacs-mcp-projectile-find-file (filename &optional directory)
@@ -374,10 +359,10 @@ MCP Parameters:
 (claude-code-ide-make-tool
  :function #'emacs-mcp-find-roam-node-by-title
  :name "emacs-mcp-find-roam-node-by-title"
- :description "Find org-roam node(s) by full or partial paper title. Searches the same candidates org-roam-node-find offers, preferring exact title/alias matches and falling back to case-insensitive substring matches. Returns matching nodes' titles, IDs, and file paths. Use a returned ID with the linked-notes tool to explore related notes."
+ :description "Find the org-roam node by its exact paper title (or a node alias), case-insensitive, via org-roam-node-from-title-or-alias. Matching is exact, not substring, so pass the full title. Returns the node's title, ID, and file path. Use the returned ID with the linked-notes tool to explore related notes."
  :args '((:name "title"
                 :type string
-                :description "Full or partial paper title to search for")))
+                :description "Full paper title (or node alias) to look up")))
 
 (claude-code-ide-make-tool
  :function #'emacs-mcp-projectile-find-file
@@ -502,7 +487,7 @@ create or visit org-roam paper notes, and explore the links around a note."
         :read-only t)
   (list #'emacs-mcp-find-roam-node-by-title
         :id "find-roam-node-by-title"
-        :description "Find org-roam node(s) by full or partial paper title. Searches the same candidates org-roam-node-find offers, preferring exact title/alias matches and falling back to case-insensitive substring matches. Returns matching nodes' titles, IDs, and file paths. Use a returned ID with get-linked-notes to explore related notes."
+        :description "Find the org-roam node by its exact paper title (or a node alias), case-insensitive, via org-roam-node-from-title-or-alias. Matching is exact, not substring, so pass the full title. Returns the node's title, ID, and file path. Use the returned ID with get-linked-notes to explore related notes."
         :read-only t)
   (list #'emacs-mcp-projectile-find-file
         :id "projectile-find-file"
