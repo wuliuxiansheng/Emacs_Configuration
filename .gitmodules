@@ -1,0 +1,6 @@
+[submodule "site-lisp/copilot.el"]
+	path = site-lisp/copilot.el
+	url = https://github.com/zerolfx/copilot.el
+[submodule "site-lisp/meta-agent-shell"]
+	path = site-lisp/meta-agent-shell
+	url = https://github.com/ElleNajt/meta-agent-shell.git

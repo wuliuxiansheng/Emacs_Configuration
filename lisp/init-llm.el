@@ -519,4 +519,36 @@ create or visit org-roam paper notes, and explore the links around a note."
                   "--server-id=emacs"))
          (env . ,(init-llm--mcp-bridge-env)))))
 
+
+;; fork meta-agent-shell to site-lisp
+(defun init-llm--meta-agent-shell-start-function (_arg &optional buffer-name)
+  "Adapter so `meta-agent-shell' can drive current upstream `agent-shell'.
+
+meta-agent-shell calls its start function as (ARG BUFFER-NAME); the
+upstream `agent-shell' command only accepts an optional prefix arg, hence
+the wrong-number-of-arguments error.  _ARG is accepted for API
+compatibility but ignored: the session starts in `default-directory',
+which meta-agent-shell has already bound to the target project.
+
+Routing through `agent-shell-start' (rather than the `agent-shell' DWIM
+command) is required so meta-agent-shell's :around advice injects the
+pending outgoing-request-decorator carrying the dispatcher instructions."
+  (let* ((config (or (agent-shell--auto-preferred-config)
+                     (agent-shell-select-config :prompt "Start new agent: ")
+                     (error "No agent config found")))
+         (shell-buffer (agent-shell-start :config config)))
+    (when (and buffer-name (buffer-live-p shell-buffer))
+      (shell-maker-set-buffer-name shell-buffer buffer-name))
+    (pop-to-buffer shell-buffer)
+    shell-buffer))
+
+(use-package meta-agent-shell
+  :after agent-shell
+  :config
+  (setq meta-agent-shell-heartbeat-file "~/heartbeat.org")
+  (setq meta-agent-shell-start-function
+        #'init-llm--meta-agent-shell-start-function)
+  (setq meta-agent-shell-start-function-args nil)
+  )
+
 (provide 'init-llm)
