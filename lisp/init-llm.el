@@ -231,25 +231,31 @@ MCP Parameters:
                              fields ",\n")
                   "\n}"))))))
 
-;;; Custom MCP Tool Extension: find org-roam node by BibTeX citekey
+;;; Custom MCP Tool Extension: find org-roam node by org-roam node ref
 (defun emacs-mcp-find-roam-node-by-ref (ref)
   "MCP Tool: Find the org-roam node associated with a REF.
 
-Resolves REF against org-roam's ref index -- the link org-roam-bibtex
-records between a note's ref and its note -- via
-`org-roam-node-from-ref'.  Returns the node's title, ID, and file path,
-or an error string when no note exists.
+Resolves REF against org-roam's ref index via `org-roam-node-from-ref',
+which expects a typed ref (\"type:path\").  REF may therefore be a fully
+typed ref such as \"cite:Bonardi-cpg-locomotion-rss-2014\" or
+\"@Bonardi-cpg-locomotion-rss-2014\", or a URL like \"https://example.com\".
+As a convenience, a bare BibTeX citekey (no type prefix) is retried as a
+\"cite:\" ref.  Returns the node's title, ID, and file path, or an error
+string when no note exists.
 
 MCP Parameters:
-  ref - note REF, e.g., BibTeX citekey (\"Bonardi-cpg-locomotion-rss-2014\") to look up"
+  ref - a typed org-roam ref (e.g. \"cite:Bonardi-cpg-locomotion-rss-2014\"),
+        a URL, or a bare BibTeX citekey"
   (require 'org-roam)
-  (message "MCP Tool find-roam-node-by-citekey triggered with citekey: %s" citekey)
-  (if (or (null citekey) (string-empty-p citekey))
-      "Error: No citekey provided."
-    (let ((node (ignore-errors
-                  (org-roam-node-from-ref (concat "cite:" citekey)))))
+  (message "MCP Tool find-roam-node-by-ref triggered with ref: %s" ref)
+  (if (or (null ref) (string-empty-p ref))
+      "Error: No ref provided."
+    (let* ((ref (string-trim ref))
+           (node (or (ignore-errors (org-roam-node-from-ref ref))
+                     ;; Bare citekey (no "type:" prefix, no "@"): treat as cite.
+                     (ignore-errors (org-roam-node-from-ref (concat "cite:" ref))))))
       (if (not node)
-          (format "Error: No org-roam node found for citekey '%s'." citekey)
+          (format "Error: No org-roam node found for ref '%s'." ref)
         (format "Node: %s [id:%s]\nFile: %s"
                 (org-roam-node-title node)
                 (org-roam-node-id node)
