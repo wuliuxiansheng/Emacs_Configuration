@@ -399,10 +399,14 @@ MCP Parameters:
 (require-package 'agent-shell)
 (require 'agent-shell)
 
+(setq agent-shell-session-restore-verbosity 'first-last)
+
 (setq agent-shell-anthropic-authentication
       (agent-shell-anthropic-make-authentication :login t))
+;; (setq agent-shell-openai-authentication
+;;       (agent-shell-openai-make-authentication :api-key "OMLX_API_KEY"))
 (setq agent-shell-openai-authentication
-      (agent-shell-openai-make-authentication :api-key "OMLX_API_KEY"))
+      (agent-shell-openai-make-authentication :login t))
 
 ;;; Emacs MCP tools over stdio (available to every agent-shell agent)
 ;;
