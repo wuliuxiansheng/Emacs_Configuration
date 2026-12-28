@@ -40,20 +40,6 @@
 
 
 
-;; Claude Code configuration
-(require-package 'vterm)
-
-(use-package claude-code-ide
-  :vc (:url "https://github.com/manzaltu/claude-code-ide.el" :rev :newest)
-  :bind ("C-c C-'" . claude-code-ide-menu) ; Set your favorite keybinding
-  :config
-  (claude-code-ide-emacs-tools-setup) ; Optionally enable Emacs MCP tools
-  :custom
-  (claude-code-ide-window-width 80)
-  (claude-code-ide-terminal-backend 'vterm)
-  (claude-code-ide-vterm-render-delay 0.01)
-  (claude-code-ide-focus-on-open t))
-
 ;;; Custom MCP Tool Extension: ivy-bibtex PDF locator
 (defun get-bibtex-pdf-path (entry)
   "Return the absolute file path of the PDF for ENTRY as a string.
@@ -65,7 +51,7 @@ Returns nil if no PDF is found."
         (message "No PDF found for paper entry: %s" entry)
         nil))))
 
-(defun claude-code-ide-mcp-find-paper-path (entry)
+(defun emacs-mcp-find-paper-path (entry)
   "MCP Tool: Find the local PDF path for a given BibTeX entry.
 
 MCP Parameters:
@@ -79,7 +65,7 @@ MCP Parameters:
       (format "Error: No PDF found for paper entry '%s'. Ensure it is in your bibtex-completion-library-path." entry))))
 
 ;;; Custom MCP Tool Extension: org-roam-bibtex note creator
-(defun claude-code-ide-mcp-create-paper-note (&optional citekey)
+(defun emacs-mcp-create-paper-note (&optional citekey)
   "MCP Tool: Create an org-roam note for a BibTeX paper.
 
 CITEKEY is taken from the active region; the optional argument is used
@@ -158,14 +144,14 @@ MCP Parameters:
                        key (error-message-string err))))))))
 
 ;;; Custom MCP Tool Extension: fetch linked notes through org-roam
-(defun claude-code-ide-mcp--roam-format-node (node)
+(defun emacs-mcp--roam-format-node (node)
   "Format an org-roam NODE as a single-line summary string."
   (format "  - %s [id:%s] (%s)"
           (org-roam-node-title node)
           (org-roam-node-id node)
           (org-roam-node-file node)))
 
-(defun claude-code-ide-mcp-get-linked-notes (identifier)
+(defun emacs-mcp-get-linked-notes (identifier)
   "MCP Tool: Return backlinks and forward links of an org-roam node.
 IDENTIFIER is matched first as an org-roam node ID, then as a title or alias.
 
@@ -192,13 +178,13 @@ MCP Parameters:
                 (length backlinks)
                 (if backlinks
                     (mapconcat (lambda (bl)
-                                 (claude-code-ide-mcp--roam-format-node
+                                 (emacs-mcp--roam-format-node
                                   (org-roam-backlink-source-node bl)))
                                backlinks "\n")
                   "  (none)")
                 (length forward-nodes)
                 (if forward-nodes
-                    (mapconcat #'claude-code-ide-mcp--roam-format-node
+                    (mapconcat #'emacs-mcp--roam-format-node
                                forward-nodes "\n")
                   "  (none)"))))))
 
@@ -327,73 +313,6 @@ MCP Parameters:
 
 
 
-(require 'claude-code-ide)
-
-;; (setq claude-code-ide-cli-debug t)
-;; (setq claude-code-ide-debug t)
-
-(claude-code-ide-make-tool
- :function #'claude-code-ide-mcp-find-paper-path
- :name "claude-code-ide-mcp-find-paper-path"
- :description "Locate the absolute file path of a research paper PDF on the local system given its BibTeX entry (e.g., 'Yim-polybot-icra-2000'). Use this tool whenever a BibTeX entry is mentioned to find, read, or locate a PDF."
- :args '((:name "entry"
-                :type string
-                :description "BibTeX entry to search for")))
-
-(claude-code-ide-make-tool
- :function #'emacs-mcp-get-bibtex-entry
- :name "emacs-mcp-get-bibtex-entry"
- :description "Return the full BibTeX entry (type, key, and all fields) for a given BibTeX citekey (e.g., 'Yim-polybot-icra-2000'), searched across the user's bibliography via ivy-bibtex's bibtex-completion backend. Use this to inspect a paper's metadata such as title, authors, year, venue, or DOI."
- :args '((:name "citekey"
-                :type string
-                :description "BibTeX citekey to look up")))
-
-(claude-code-ide-make-tool
- :function #'emacs-mcp-find-roam-node-by-citekey
- :name "emacs-mcp-find-roam-node-by-citekey"
- :description "Find the org-roam node (note) associated with a BibTeX citekey (e.g., 'Bonardi-cpg-locomotion-rss-2014'), via the citekey-to-note link recorded by org-roam-bibtex. Returns the node's title, ID, and file path. Use the returned ID with the linked-notes tool to explore related notes."
- :args '((:name "citekey"
-                :type string
-                :description "BibTeX citekey to look up")))
-
-(claude-code-ide-make-tool
- :function #'emacs-mcp-find-roam-node-by-title
- :name "emacs-mcp-find-roam-node-by-title"
- :description "Find the org-roam node by its exact paper title (or a node alias), case-insensitive, via org-roam-node-from-title-or-alias. Matching is exact, not substring, so pass the full title. Returns the node's title, ID, and file path. Use the returned ID with the linked-notes tool to explore related notes."
- :args '((:name "title"
-                :type string
-                :description "Full paper title (or node alias) to look up")))
-
-(claude-code-ide-make-tool
- :function #'emacs-mcp-projectile-find-file
- :name "emacs-mcp-projectile-find-file"
- :description "Find files in the current Projectile project whose path contains the given substring (case-insensitive), returning matching absolute paths. Searches the project's tracked files. Optionally pass a directory inside the project to select which project to search."
- :args '((:name "filename"
-                :type string
-                :description "Substring to match against project file paths (e.g. \"init-llm\")")
-         (:name "directory"
-                :type string
-                :description "Optional path inside the project to search; defaults to the current project"
-                :optional t)))
-
-(claude-code-ide-make-tool
- :function #'claude-code-ide-mcp-create-paper-note
- :name "claude-code-ide-mcp-create-paper-note"
- :description "Create or visit an org-roam note for a research paper using `orb-insert-link' from org-roam-bibtex. The citekey is taken from the currently selected region in Emacs; the optional citekey argument is used as a fallback when no region is active."
- :args '((:name "citekey"
-                :type string
-                :description "Optional BibTeX citekey fallback if no region is selected"
-                :optional t)))
-
-(claude-code-ide-make-tool
- :function #'claude-code-ide-mcp-get-linked-notes
- :name "claude-code-ide-mcp-get-linked-notes"
- :description "Given an org-roam node identifier (node ID, or a title/alias), return its backlinks (notes linking to it) and forward links (notes it links to). Useful for exploring related notes around a topic."
- :args '((:name "identifier"
-                :type string
-                :description "An org-roam node ID, title, or alias")))
-
-
 ;;; agent-shell configurations
 
 (require-package 'agent-shell)
@@ -410,12 +329,11 @@ MCP Parameters:
 
 ;;; Emacs MCP tools over stdio (available to every agent-shell agent)
 ;;
-;; `claude-code-ide' only exposes the tools above to its own vterm Claude
-;; session (over an HTTP server it manages).  To make the same tools usable by
-;; *all* ACP agents (Claude Code, Codex, Gemini, ...) we re-register them with
-;; `mcp-server-lib', which serves them over the universally-supported MCP stdio
-;; transport: each agent spawns `emacs-mcp-stdio.sh', which relays JSON-RPC into
-;; this running Emacs via emacsclient.
+;; The tools defined above are exposed to *all* ACP agents (Claude Code, Codex,
+;; Gemini, ...) through `mcp-server-lib', which serves them over the
+;; universally-supported MCP stdio transport: each agent spawns
+;; `emacs-mcp-stdio.sh', which relays JSON-RPC into this running Emacs via
+;; emacsclient.
 
 (require-package 'mcp-server-lib)
 (require 'mcp-server-lib)
@@ -470,14 +388,14 @@ plus HOME."
 create or visit org-roam paper notes, and explore the links around a note."
  :tools
  (list
-  (list #'claude-code-ide-mcp-find-paper-path
+  (list #'emacs-mcp-find-paper-path
         :id "find-paper-path"
         :description "Locate the absolute file path of a research paper PDF on the local system given its BibTeX entry (e.g. 'Yim-polybot-icra-2000'). Use whenever a BibTeX entry is mentioned to find, read, or locate a PDF."
         :read-only t)
-  (list #'claude-code-ide-mcp-create-paper-note
+  (list #'emacs-mcp-create-paper-note
         :id "create-paper-note"
         :description "Create or visit an org-roam note for a research paper using org-roam-bibtex. The citekey is taken from the current Emacs region; the optional citekey argument is a fallback when no region is active.")
-  (list #'claude-code-ide-mcp-get-linked-notes
+  (list #'emacs-mcp-get-linked-notes
         :id "get-linked-notes"
         :description "Given an org-roam node identifier (node ID, title, or alias), return its backlinks and forward links. Useful for exploring related notes around a topic."
         :read-only t)
